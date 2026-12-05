@@ -5,7 +5,11 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.PrimitiveIterator;
 import java.util.Set;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.StreamSupport;
 
 import de.rccookie.util.Cloneable;
 import org.jetbrains.annotations.NotNull;
@@ -36,6 +40,15 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
         }).collect(Collectors.joining());
     }
 
+    public void fill(IntSet src) {
+        if(data.length <= src.data.length)
+            System.arraycopy(src.data, 0, data, 0, data.length);
+        else {
+            System.arraycopy(src.data, 0, data, 0, src.data.length);
+            Arrays.fill(data, src.data.length, data.length, 0);
+        }
+    }
+
     public boolean is(int x) {
         assert x >= 0 && x >>> 6 < data.length;
         return (data[x >>> 6] >>> (x & 63) & 1) != 0;
@@ -55,7 +68,7 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
         assert x >= 0 && x >>> 6 < data.length;
         int i = x >>> 6;
         long old = data[i];
-        return old != (data[i] = old | 1L << (x & 63));
+        return old == (data[i] = old | 1L << (x & 63));
     }
 
     @SuppressWarnings("UnnecessaryLocalVariable")
@@ -122,6 +135,32 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
     }
 
 
+    public int size() {
+        int size = 0;
+        for(long l : data)
+            size += Long.bitCount(l);
+        return size;
+    }
+
+    public boolean isEmpty() {
+        for(long l : data)
+            if(l != 0)
+                return false;
+        return true;
+    }
+
+    public int[] toArray() {
+        int[] arr = new int[size()];
+        if(arr.length == 0)
+            return arr;
+
+        int index = 0;
+        for(int i=0; i<data.length<<6; i++)
+            if(is(i))
+                arr[index++] = i;
+        return arr;
+    }
+
     @NotNull
     @Override
     public PrimitiveIterator.OfInt iterator() {
@@ -135,31 +174,28 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
 
             @Override
             public boolean hasNext() {
-                if(next >= data.length << 6)
+                int i = next >>> 6;
+                if(i >= data.length)
                     return false;
                 if(is(next))
                     return true;
 
-                int i = next >>> 6;
-                while(i < data.length && data[i] == 0) {
-                    ++i;
-                    next &= ~63;
-                }
-                if(i >= data.length << 6)
-                    return false;
-
                 long x = data[i];
-                next &= 63;
-                long m = 1;
+                if(x >>> (next & 63) == 0) {
+                    next &= ~63;
+                    do {
+                        next += 64;
+                        if(++i >= data.length)
+                            return false;
+                    } while((x = data[i]) == 0);
+                }
+
+//                long x = data[i];
+                long m = 1L << (next & 63);
                 while((x & m) == 0) {
-                    if(++next >= 64) {
-                        next = data.length << 6;
-                        return false;
-                    }
+                    ++next;
                     m <<= 1;
                 }
-
-                next |= i << 6;
                 return true;
             }
 
@@ -168,6 +204,15 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
                 clear(next - 1);
             }
         };
+    }
+
+    @Override
+    public Spliterator.OfInt spliterator() {
+        return Spliterators.spliterator(iterator(), size(), Spliterator.DISTINCT | Spliterator.SORTED | Spliterator.NONNULL);
+    }
+
+    public IntStream stream() {
+        return StreamSupport.intStream(spliterator(), false);
     }
 
 
@@ -180,18 +225,12 @@ public class IntSet implements Iterable<Integer>, Cloneable<IntSet> {
 
         @Override
         public int size() {
-            int size = 0;
-            for(long l : data)
-                size += Long.bitCount(l);
-            return size;
+            return IntSet.this.size();
         }
 
         @Override
         public boolean isEmpty() {
-            for(long l : data)
-                if(l != 0)
-                    return false;
-            return true;
+            return IntSet.this.isEmpty();
         }
 
         @Override
